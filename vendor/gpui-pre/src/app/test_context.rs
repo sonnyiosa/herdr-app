@@ -1261,6 +1261,7 @@ mod tests {
                 tag: "thread-1".into(),
                 title: "Task started".into(),
                 body: "Running tests".into(),
+                image_path: None,
                 actions: Vec::new(),
             });
         });
@@ -1273,12 +1274,14 @@ mod tests {
                 tag: "thread-1".into(),
                 title: "Task started".into(),
                 body: "Running tests".into(),
+                image_path: None,
                 actions: Vec::new(),
             });
             cx.show_system_notification(SystemNotification {
                 tag: "thread-1".into(),
                 title: "Task finished".into(),
                 body: "All tests passed".into(),
+                image_path: Some(PathBuf::from("/tmp/agent.png")),
                 actions: vec![SystemNotificationAction {
                     id: "open".into(),
                     label: "Open".into(),
@@ -1297,6 +1300,7 @@ mod tests {
                 tag: "thread-1".into(),
                 title: "Task finished".into(),
                 body: "All tests passed".into(),
+                image_path: Some(PathBuf::from("/tmp/agent.png")),
                 actions: vec![SystemNotificationAction {
                     id: "open".into(),
                     label: "Open".into(),
@@ -1376,6 +1380,7 @@ mod tests {
                 tag: "thread-1".into(),
                 title: "Task finished".into(),
                 body: "All tests passed".into(),
+                image_path: None,
                 actions: Vec::new(),
             });
             cx.on_system_notification_response(|response, cx| {

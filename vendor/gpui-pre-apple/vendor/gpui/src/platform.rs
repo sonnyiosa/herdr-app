@@ -605,6 +605,8 @@ pub struct SystemNotification {
     pub title: SharedString,
     /// Additional text displayed below the title.
     pub body: SharedString,
+    /// Optional local image displayed with the notification when supported.
+    pub image_path: Option<PathBuf>,
     /// Buttons offered on the notification. Platforms that cannot display
     /// action buttons show the notification without them.
     pub actions: Vec<SystemNotificationAction>,

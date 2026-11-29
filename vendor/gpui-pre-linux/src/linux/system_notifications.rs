@@ -44,6 +44,15 @@ impl SystemNotificationState {
             .summary(&notification.title)
             .body(&notification.body)
             .action(DEFAULT_ACTION, DEFAULT_ACTION);
+        if let Some(path) = notification
+            .image_path
+            .as_deref()
+            .and_then(|path| path.canonicalize().ok())
+            .filter(|path| path.is_file())
+            && let Some(path) = path.to_str()
+        {
+            builder.icon(path);
+        }
         let mut action_ids = HashMap::new();
         for (index, action) in notification.actions.iter().enumerate() {
             let transport_id = format!("gpui-action-{index}");

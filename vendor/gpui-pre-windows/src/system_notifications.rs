@@ -170,6 +170,19 @@ fn toast_document(notification: &SystemNotification) -> windows::core::Result<Xm
         binding.AppendChild(&element)?;
     }
 
+    if let Some(url) = notification
+        .image_path
+        .as_deref()
+        .and_then(|path| path.canonicalize().ok())
+        .filter(|path| path.is_file())
+        .and_then(|path| url::Url::from_file_path(path).ok())
+    {
+        let image = document.CreateElement(h!("image"))?;
+        image.SetAttribute(h!("placement"), h!("appLogoOverride"))?;
+        image.SetAttribute(h!("src"), &url.as_str().into())?;
+        binding.AppendChild(&image)?;
+    }
+
     if !notification.actions.is_empty() {
         let actions = document.CreateElement(h!("actions"))?;
         toast.AppendChild(&actions)?;

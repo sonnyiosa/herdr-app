@@ -508,6 +508,14 @@ pub struct AppWindow {
     _visibility: Option<Subscription>,
 }
 
+fn alert_text(text: &str) -> Option<String> {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.is_empty() { return None; }
+    let mut chars = text.chars();
+    let short: String = chars.by_ref().take(160).collect();
+    Some(if chars.next().is_some() { format!("{short}…") } else { short })
+}
+
 impl AppWindow {
     pub fn new(core: Arc<Core>, requests: async_channel::Receiver<Request>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let file_events = crate::files::watch(&mods::app_dir(), #[cfg(test)] cx.background_executor().clone());
@@ -616,6 +624,16 @@ impl AppWindow {
             place_write: None,
             _visibility: None,
         };
+        let handle = window.window_handle().downcast::<Self>().expect("main window type");
+        cx.on_system_notification_response(move |response, cx| {
+            let Some(addr) = response.tag.strip_prefix("agent:") else { return };
+            let _ = handle.update(cx, |this, window, cx| {
+                if !this.live.contains_key(addr) { return; }
+                cx.activate(true);
+                window.activate_window();
+                this.run_as("agent.focus", json!({ "terminal": addr }), true, window, cx);
+            });
+        });
         w._focus_lost = Some(cx.on_focus_lost(window, |this, window, cx| this.restore_focus(window, cx)));
         w._place = Some(cx.observe_window_bounds(window, |this, window, cx| {
             if let Some(t) = crate::place::changed(window, cx) {
@@ -2347,7 +2365,7 @@ impl AppWindow {
         for (addr, rec) in &self.live {
             let word = rec.get("status").and_then(Value::as_str).map(str::to_owned);
             let app = rec.get("report").and_then(|r| r.get("app")).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
-            let looking = visible.contains(addr) && self.window_active;
+            let looking = visible.contains(addr) && window.is_window_active();
             let prev = self.model.agents.get(addr).and_then(|a| a.word.clone());
             let child = rec.get("parent").and_then(Value::as_str).is_some_and(|p| !p.is_empty());
             if let Some(alert) = self.model.alert_for(addr, child, prev.as_deref(), word.as_deref(), looking) {
@@ -2414,6 +2432,36 @@ impl AppWindow {
             model::Alert::Blocked => (format!("{name} needs you"), "error"),
             model::Alert::Done => (format!("{name} finished"), "info"),
         };
+        if !window.is_window_active() {
+            let program = self.program(addr);
+            let agent_program = program.get("agent").and_then(Value::as_bool).unwrap_or(false);
+            let report = rec.and_then(|r| r.get("report"));
+            let field = |key| report.and_then(|r| r.get(key)).and_then(Value::as_str).and_then(alert_text);
+            let session = field("title")
+                .or_else(|| rec.and_then(|r| r.get("title")).and_then(Value::as_str).and_then(alert_text))
+                .or_else(|| self.model.pane_of(&home).and_then(|pane| {
+                    let (p, c) = (self.model.space_of(&pane)?, self.model.tab_of(&pane)?);
+                    alert_text(&Model::tab_name(p, c))
+                }))
+                .unwrap_or_else(|| name.clone());
+            let detail = match (field("kind"), field("msg")) {
+                (Some(kind), Some(msg)) => format!("{kind}: {msg}"),
+                (Some(text), None) | (None, Some(text)) => text,
+                (None, None) => match alert {
+                    model::Alert::Blocked => "Needs your attention".into(),
+                    model::Alert::Done => "Finished".into(),
+                },
+            };
+            let body = agent_program.then(|| program.get("name").and_then(Value::as_str).and_then(alert_text)).flatten()
+                .map_or(detail.clone(), |agent| format!("{agent}: {detail}"));
+            cx.show_system_notification(SystemNotification {
+                tag: format!("agent:{addr}").into(),
+                title: session.into(),
+                body: body.into(),
+                image_path: agent_program.then(|| crate::notification_icon::prepare(&program, cx)).flatten(),
+                actions: Vec::new(),
+            });
+        }
         let notification = json!({
             "title": title, "body": place, "level": level,
             "action": { "name": "agent.focus", "args": { "terminal": addr } },
@@ -7481,6 +7529,52 @@ export default class Probe extends View {
     #[test]
     fn mods_see_the_window_lose_and_regain_focus() {
         in_own_process("focus_window");
+    }
+
+    #[test]
+    fn system_agent_alerts_and_responses() {
+        in_own_process("system_agent_alerts");
+    }
+
+    #[gpui::test]
+    fn system_agent_alerts(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+        if !running_alone("system_agent_alerts") { return; }
+        cx.update(|cx| cx.set_app_identity("dev.herdr.app", "Herdr"));
+        let (view, visual) = open_window(cx, "unused", "", json!({ "id": "context", "type": "block", "content": { "tab": "active" } }));
+        visual.update(|_, cx| view.update(cx, |this, _| {
+            this.model.add_space("s1", "one", "", super::Tab::new("a", "", "pa", "other"));
+            this.model.add_space("s2", "two", "", super::Tab::new("b", "", "pb", "t1"));
+            this.model.add_tab_unselected("s2", super::Tab::new("c", "", "pc", "t2"));
+            this.model.focus_pane("pa");
+            this.live.insert("t1".into(), json!({ "name": "Builder", "title": "Terminal task", "report": { "app": "codex", "title": "Fix\n tests", "kind": "Permission", "msg": "Allow\n command?" } }));
+        }));
+        visual.deactivate_window();
+        visual.update(|window, cx| view.update(cx, |this, cx| {
+            this.alert("t1", crate::model::Alert::Blocked, true, window, cx);
+            this.alert("t1", crate::model::Alert::Blocked, false, window, cx);
+            this.live.insert("t1".into(), json!({ "name": "Builder", "title": "Terminal task", "report": { "title": " \n", "msg": " " } }));
+            this.alert("t1", crate::model::Alert::Done, false, window, cx);
+            this.live.insert("t1".into(), json!({ "name": "Builder", "title": " ", "report": {} }));
+            this.alert("t1", crate::model::Alert::Blocked, false, window, cx);
+        }));
+        let shown = cx.shown_system_notifications();
+        assert_eq!(shown.len(), 3);
+        assert_eq!(shown[0].tag.as_ref(), "agent:t1");
+        assert_eq!(shown[0].title.as_ref(), "Fix tests");
+        assert_eq!(shown[0].body.as_ref(), "Codex: Permission: Allow command?");
+        let icon = image::open(shown[0].image_path.as_ref().expect("agent icon")).unwrap();
+        assert_eq!((icon.width(), icon.height()), (128, 128));
+        assert!(icon.to_rgba8().pixels().any(|p| p.0 != [28, 29, 33, 255]));
+        assert_eq!(shown[1].title.as_ref(), "Terminal task");
+        assert!(shown[1].body.ends_with("Finished"));
+        assert_eq!(shown[2].title.as_ref(), "1");
+        assert_eq!(shown[2].body.as_ref(), "Needs your attention");
+        cx.simulate_system_notification_response(gpui::SystemNotificationResponse { tag: "agent:t1".into(), action_id: None });
+        assert_eq!(view.read_with(cx, |this, _| this.model.focused_pane()), Some("pb".into()));
+        cx.update(|cx| view.update(cx, |this, _| { this.model.focus_pane("pa"); this.live.clear(); }));
+        cx.simulate_system_notification_response(gpui::SystemNotificationResponse { tag: "agent:t1".into(), action_id: None });
+        assert_eq!(view.read_with(cx, |this, _| this.model.focused_pane()), Some("pa".into()));
     }
 
     #[gpui::test]

@@ -19,13 +19,15 @@ use gpui::{
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, ProtocolObject};
 use objc2::{AnyThread, DefinedClass, define_class, msg_send};
-use objc2_foundation::{NSArray, NSBundle, NSError, NSObject, NSObjectProtocol, NSSet, NSString};
+use objc2_foundation::{
+    NSArray, NSBundle, NSError, NSObject, NSObjectProtocol, NSSet, NSString, NSURL,
+};
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationAction,
-    UNNotificationActionOptions, UNNotificationCategory, UNNotificationCategoryOptions,
-    UNNotificationDefaultActionIdentifier, UNNotificationPresentationOptions,
-    UNNotificationRequest, UNNotificationResponse, UNUserNotificationCenter,
-    UNUserNotificationCenterDelegate,
+    UNNotificationActionOptions, UNNotificationAttachment, UNNotificationCategory,
+    UNNotificationCategoryOptions, UNNotificationDefaultActionIdentifier,
+    UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
+    UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
 
 type ResponseCallback = Rc<RefCell<Option<Box<dyn FnMut(SystemNotificationResponse)>>>>;
@@ -172,6 +174,39 @@ impl NotificationCenter {
             content.setCategoryIdentifier(&NSString::from_str(&category_identifier));
         }
 
+        let fallback = notification
+            .image_path
+            .as_deref()
+            .filter(|path| path.is_file())
+            .and_then(NSURL::from_file_path)
+            .and_then(|url| {
+                // SAFETY: no options dictionary is supplied.
+                match unsafe {
+                    UNNotificationAttachment::attachmentWithIdentifier_URL_options_error(
+                        &NSString::from_str("image"),
+                        &url,
+                        None,
+                    )
+                } {
+                    Ok(attachment) => {
+                        let fallback = UNNotificationRequest::requestWithIdentifier_content_trigger(
+                            &NSString::from_str(&notification.tag),
+                            &content,
+                            None,
+                        );
+                        content.setAttachments(&NSArray::from_retained_slice(&[attachment]));
+                        Some(fallback)
+                    }
+                    Err(error) => {
+                        log::warn!(
+                            "failed to attach system notification image: {}",
+                            error.localizedDescription()
+                        );
+                        None
+                    }
+                }
+            });
+
         // A nil trigger delivers immediately. Reusing the tag as the request
         // identifier makes a newer notification for the same tag replace the
         // older one.
@@ -180,14 +215,17 @@ impl NotificationCenter {
             &content,
             None,
         );
-        let completion = RcBlock::new(|error: *mut NSError| {
-            // SAFETY: when non-null, `error` is a valid `NSError` for the
-            // duration of the callback.
+        let center = self.center.clone();
+        let completion = RcBlock::new(move |error: *mut NSError| {
+            // SAFETY: when non-null, `error` is valid for the callback.
             if let Some(error) = unsafe { error.as_ref() } {
                 log::warn!(
                     "failed to deliver system notification: {}",
                     error.localizedDescription()
                 );
+                if let Some(fallback) = &fallback {
+                    center.addNotificationRequest_withCompletionHandler(fallback, None);
+                }
             }
         });
         self.center

@@ -6,6 +6,7 @@ Herdr is a desktop app for terminals and coding agents. Keep work in spaces, see
 
 This fork includes the following customizations:
 
+- **Desktop alerts:** System notifications for agents that need you or finish while Herdr is inactive. See the [desktop alerts specification](docs/desktop-alerts.md).
 - **Quick Terminal:** Summon and hide a persistent terminal on macOS. See the [display behavior and migration plan](docs/quick-terminal-plan.md).
 - **Copy mode:** Navigate, search, and select terminal text with the keyboard. See the [copy mode specification](docs/copy-mode-spec.md).
 - **Quick Look:** Cmd+Shift-click a terminal file link to preview it on macOS. See the [Quick Look specification](docs/quick-look-spec.md).

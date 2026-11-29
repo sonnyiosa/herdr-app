@@ -763,8 +763,12 @@ What's about the user, never a look:
 - `sounds`: `{ "enabled": true, "done": "<file>", "blocked": "<file>" }`.
   When an agent needs the person, or finishes while they aren't looking at
   it, Herdr plays a sound and (unless they're looking) posts a toast that
-  goes there when clicked. `done` / `blocked` replace the bundled MP3s
-  (path absolute or relative to `~/.config/herdr-app`). Changes apply live,
+  goes there when clicked. While the window is inactive, Herdr also posts a
+  system notification with the agent's icon, reported session title and action
+  message when available (otherwise the terminal title or tab name and a general status);
+  clicking it brings the agent into view. `done` /
+  `blocked` replace the bundled MP3s (path absolute or relative to
+  `~/.config/herdr-app`). Changes apply live,
   including the Play buttons in Settings > Alerts.
 - `core`: the herdr-core binary to use, when it isn't where Herdr looks
   (PATH, the login shell's PATH, `~/.local/bin`, Homebrew, mise, Nix,
