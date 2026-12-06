@@ -201,6 +201,9 @@ those files or the generated guide. The app rewrites them on start.
   that would reveal missing mods are unavailable in Settings. `layout()`
   returns the layout as written with saved clicks. Option sets affect
   the window only.
+- `desktop_notifications` in settings.json controls system notifications for
+  agent alerts while Herdr is inactive (default `true`). You can also change
+  it in Settings > Alerts. In-app toasts and sounds are independent.
 - Home defaults to `~/.config/herdr-app`; `HERDR_APP_HOME` selects another.
 - `worktrees.directory` in settings.json sets the shipped New worktree destination,
   e.g. `{"worktrees":{"directory":"~/Developer/worktrees"}}`. Default:

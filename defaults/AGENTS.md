@@ -950,13 +950,15 @@ What's about the user, never a look:
   Updating, resetting or re-syncing the layout keeps these settings.
 - `zoom` scales the whole app: terminals, mods, the layout's px sizes
   (0.5 to 3; the zoom keys change it). Write sizes as designed at zoom 1.
+- `desktop_notifications` controls system notifications for agent alerts while
+  Herdr is inactive. Defaults to `true`. Set it to `false` in this file or turn
+  it off in Settings > Alerts. Changes apply live. The notification shows the
+  agent icon, session title, and action message when available. Clicking it
+  brings the agent into view.
 - `sounds`: `{ "enabled": true, "done": "<file>", "blocked": "<file>" }`.
   When an agent needs the person, or finishes while they aren't looking at
   it, Herdr plays a sound and (unless they're looking) posts a toast that
-  goes there when clicked. While the window is inactive, Herdr also posts a
-  system notification with the agent's icon, reported session title and action
-  message when available (otherwise the terminal title or tab name and a general status);
-  clicking it brings the agent into view. `done` /
+  goes there when clicked. `done` /
   `blocked` replace the bundled MP3s (path absolute or relative to
   `~/.config/herdr-app`). Changes apply live,
   including the Play buttons in Settings > Alerts.

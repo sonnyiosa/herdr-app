@@ -2607,11 +2607,9 @@ impl AppWindow {
         }
     }
 
-    /// Tells the person an agent needs them or finished: Herdr's sounds, and a
-    /// toast (drawn by the `toast` mod; click it to go there) unless they're
-    /// looking at that agent.
     fn alert(&mut self, addr: &str, alert: model::Alert, looking: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if settings::get().sounds.enabled {
+        let settings = settings::get();
+        if settings.sounds.enabled {
             crate::sound::play(if alert == model::Alert::Blocked { "blocked" } else { "done" });
         }
         // Needing the person brings a settled tab back.
@@ -2640,7 +2638,7 @@ impl AppWindow {
             model::Alert::Blocked => (format!("{name} needs you"), "error"),
             model::Alert::Done => (format!("{name} finished"), "info"),
         };
-        if !window.is_window_active() {
+        if settings.desktop_notifications && !window.is_window_active() {
             let program = self.program(addr);
             let agent_program = program.get("agent").and_then(Value::as_bool).unwrap_or(false);
             let report = rec.and_then(|r| r.get("report"));
@@ -8847,7 +8845,7 @@ export default class Probe extends View {
             this.live.insert("t1".into(), json!({ "name": "Builder", "title": " ", "report": {} }));
             this.alert("t1", crate::model::Alert::Blocked, false, window, cx);
         }));
-        let shown = cx.shown_system_notifications();
+        let shown = visual.shown_system_notifications();
         assert_eq!(shown.len(), 3);
         assert_eq!(shown[0].tag.as_ref(), "agent:t1");
         assert_eq!(shown[0].title.as_ref(), "Fix tests");
@@ -8859,6 +8857,19 @@ export default class Probe extends View {
         assert!(shown[1].body.ends_with("Finished"));
         assert_eq!(shown[2].title.as_ref(), "1");
         assert_eq!(shown[2].body.as_ref(), "Needs your attention");
+
+        for (enabled, notifications) in [(false, 3), (true, 4)] {
+            std::fs::write(crate::settings::path(), json!({"desktop_notifications": enabled}).to_string()).unwrap();
+            view.update_in(visual, |this, window, cx| {
+                this.watched.settings = None;
+                this.reload_config(window, cx);
+                let overlays = this.overlays.len();
+                this.alert("t1", crate::model::Alert::Done, false, window, cx);
+                assert_eq!(this.overlays.len(), overlays + 1, "agent alert should still show a toast");
+            });
+            assert_eq!(visual.shown_system_notifications().len(), notifications);
+        }
+
         cx.simulate_system_notification_response(gpui::SystemNotificationResponse { tag: "agent:t1".into(), action_id: None });
         assert_eq!(view.read_with(cx, |this, _| this.model.focused_pane()), Some("pb".into()));
         cx.update(|cx| view.update(cx, |this, _| { this.model.focus_pane("pa"); this.live.clear(); }));
