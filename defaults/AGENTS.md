@@ -579,7 +579,11 @@ The tab block says how each pane of the shown tab is wrapped:
   `props().pane` and `props().terminal`. It reads its live facts from
   `panes()` (title, folder, branch, agent status, focused, zoomed, scroll)
   and its buttons run pane commands with that pane (`pane.split`, `pane.zoom`,
-  `pane.close`). `scroll` is `{ total, offset, len, from_bottom }` for a
+  `pane.close`). The displayed address (for example `t15`) is `props().terminal`
+  or the matching `panes()` entry's `terminal`. To copy it from an event
+  handler, use `if (props().terminal) cx.write_to_clipboard(props().terminal)`.
+  A mod pane has no terminal address. `pane` is a separate pane identifier.
+  `scroll` is `{ total, offset, len, from_bottom }` for a
   terminal pane's history viewport (`from_bottom` is 0 at the end; `scroll`
   is null on the alternate screen). Reads get current numbers. Mods refresh
   only on transitions between the end, history, and the alternate screen;
@@ -873,7 +877,7 @@ The main ones:
   home, end, line_start, line_end; moves the selection's end and follows it in the view;
   fails with no selection), `terminal.clear_selection {terminal?}`.
   These default to the focused terminal, like scroll, and add no default keys or copy mode.
-  `terminal.copy` copies the focused terminal's selection. `terminals()` and `focused()` expose
+  `terminal.copy` copies the focused terminal's selection. `terminal.copy_address` copies the focused terminal's full address to the clipboard. `terminals()` and `focused()` expose
   `selection: {start: {row, col}, end: {row, col}} | null` when the selection changes.
   Start at the cursor with `terminal.select`; use `selection.end` as a copy-mode cursor.
   Cells are zero-based; rows count from the oldest retained history through the active screen,

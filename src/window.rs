@@ -3774,6 +3774,11 @@ impl AppWindow {
                     self.focused_pane = None;
                 }
             }
+            "terminal.copy_address" => {
+                let Some(t) = self.focused_terminal(window, cx) else { return self.fail("no focused terminal to copy an address from") };
+                cx.write_to_clipboard(ClipboardItem::new_string(t.address.clone()));
+                return;
+            }
             "terminal.copy_mode" => {
                 let Some(t) = self.focused_terminal(window, cx) else { return self.fail("no focused terminal for copy mode") };
                 t.view.update(cx, |view, cx| view.enter_copy_mode(window, cx));
@@ -9128,6 +9133,10 @@ export default class Probe extends View {
                 let result = this.run_as("terminal.select", json!({"at": {"row": 0, "col": col}}), false, window, cx);
                 assert!(result.get("error").is_none(), "{result}");
                 assert_eq!(this.focused_terminal(window, cx).unwrap().address, this.terms[slot].address);
+                let address = this.terms[slot].address.clone();
+                let result = this.run_as("terminal.copy_address", json!({}), false, window, cx);
+                assert!(result.get("error").is_none(), "{result}");
+                assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()), Some(address));
             }));
             cx.run_until_parked();
             let focused = crate::mods::shared("probe.focused").unwrap();
