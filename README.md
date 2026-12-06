@@ -11,6 +11,7 @@ This fork includes the following customizations:
 - **Copy mode:** Navigate, search, and select terminal text with the keyboard. See the [copy mode specification](docs/copy-mode-spec.md).
 - **Quick Look:** Cmd+Shift-click a terminal file link to preview it on macOS. See the [Quick Look specification](docs/quick-look-spec.md).
 - **Terminal address chip:** Copy an `hc` terminal address from its pane's title bar. See the [terminal address specification](docs/terminal-address-chip.md).
+- **Update controls:** Opt in to hourly checks or check Herdr and herdr-core separately. See [Updates and privacy](#updates-and-privacy).
 
 ## Install
 
@@ -90,7 +91,7 @@ Linux and Windows keep Ctrl+A for the shell; bind `terminal.select_all` in `keys
 
 ## Updates and privacy
 
-Installed releases check for updates in the background and download a new app beside the running one. It takes over when you quit and reopen, or choose the update action. Your terminals keep running in the core.
+Enable automatic updates in Settings → Updates to check once an hour. Without that setting, use the separate Check now buttons for Herdr and herdr-core. An app update downloads beside the running app and takes over when you quit and reopen or choose the update action. Your terminals keep running in the core.
 Settings → Updates shows what is available. What's New opens after an update; you can open it again from the command palette.
 Builds from source do not update themselves.
 
