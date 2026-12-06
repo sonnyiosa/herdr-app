@@ -807,6 +807,7 @@ The main ones:
 - Panes: `pane.split {direction: "right" | "down", pane?, argv? | mod?, props?}` (a new
   terminal, or a mod pane), `pane.close {pane?}`,
   `pane.zoom {pane?}`, `pane.focus {pane | terminal}`, `pane.go {direction}`,
+  `pane.notify_on_finish {pane, run?}`, `pane.cancel_finish_notification {pane, run?}`,
   `pane.swap {pane?, direction | target}`, `pane.rename {pane?, name}` ("": unnamed
   again; `panes()[i].name`, kept with its tab), `pane.resize {direction, pane?, px?}` (moves
   the nearest border along that axis by px, default 40, as a drag would; a keyboard
@@ -824,6 +825,11 @@ The main ones:
   A swap moves panes, not focus: the focused pane stays focused in its new place.
   `pane.focus {terminal}` prefers the first visible layout terminal block showing that
   address, then its model pane. Clicking a terminal block focuses it too.
+  Read `finish_notification` on a terminal pane from `panes()`. Pass its
+  `active` token to `pane.notify_on_finish` to queue that run, or its `queued`
+  token to `pane.cancel_finish_notification`. These are the pane menu's commands.
+  Herdr must see the command start in live shell output. A stream gap cancels
+  the watch.
   While a layout terminal block is focused, implicit split/close/zoom/go/swap and
   `terminal.show` fail, as do `terminal.open`/`terminal.keep` with place right/down.
   They never act on the terminal's source pane. An explicit `pane` still targets that
@@ -950,8 +956,9 @@ What's about the user, never a look:
   Updating, resetting or re-syncing the layout keeps these settings.
 - `zoom` scales the whole app: terminals, mods, the layout's px sizes
   (0.5 to 3; the zoom keys change it). Write sizes as designed at zoom 1.
-- `desktop_notifications` controls system notifications for agent alerts while
-  Herdr is inactive. Defaults to `true`. Set it to `false` in this file or turn
+- `desktop_notifications` controls system notifications for queued command
+  completions and for agent alerts while Herdr is inactive. Defaults to `true`.
+  Set it to `false` in this file or turn
   it off in Settings > Alerts. Changes apply live. The notification shows the
   agent icon, session title, and action message when available. Clicking it
   brings the agent into view.

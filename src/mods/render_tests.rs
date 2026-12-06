@@ -1599,7 +1599,7 @@ fn local_state_and_overlay_initial_descriptions(cx: &mut TestAppContext) {
     }
     // Reviewed overlay contract table, not extracted from arbitrary JS call sites.
     let scenarios = [
-        ("mods/menu", json!({"tab":"pane","target":{"pane":"p1","terminal":"t1"}})),
+        ("mods/menu", json!({"tab":"pane","target":{"pane":"p1","terminal":"t1","finish_notification":{"unavailable":"Start a command in this pane"}}})),
         ("mods/menu", json!({"tab":"tab","target":{"id":"tab1","space":"s1"}})),
         ("mods/menu", json!({"tab":"space","target":{"id":"s1"}})),
         ("mods/prompt", json!({"machines":true})),
@@ -1625,6 +1625,8 @@ fn local_state_and_overlay_initial_descriptions(cx: &mut TestAppContext) {
         if patch["tab"] == "pane" {
             let at = |label: &str| tree.find(label).unwrap_or_else(|| panic!("{label} missing: {tree}"));
             assert!(at("Rename") < at("Split right"), "Rename leads the pane menu: {tree}");
+            assert!(at("Notify when finished") < at("Start a command in this pane"));
+            assert!(at("Start a command in this pane") < at("Close pane"));
         }
     }
     eprintln!("18 local-state/overlay cases, each twice: {:?}", start.elapsed());

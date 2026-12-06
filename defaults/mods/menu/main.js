@@ -1,6 +1,6 @@
 // Context menus (Herdr's items). Opened as a popup with
 // props { tab: "pane" | "tab" | "space" | "global", target }.
-// ↑/↓ move, Enter runs, Esc closes. An item is [label, command, args];
+// ↑/↓ move, Enter runs, Esc closes. An item is [label, command, args, disabledReason?];
 // a command "worktree" opens the worktree dialog instead.
 
 import { View, div, svg } from "gpui-kit";
@@ -35,6 +35,7 @@ function items(p, git) {
       // A terminal shown outside a tab (a layout terminal block, a window) has
       // no pane to split, zoom or close: its pane is the block's id.
       const inTab = panes().some((pane) => pane.pane === tg.pane);
+      const finish = tg.finish_notification;
       return [
         ...(inTab
           ? [
@@ -44,6 +45,10 @@ function items(p, git) {
               ["Zoom", "pane.zoom", { pane: tg.pane }],
             ]
           : []),
+        ...(finish ? [finish.queued
+          ? ["Cancel finish notification", "pane.cancel_finish_notification", { pane: tg.pane, run: finish.queued }]
+          : ["Notify when finished", "pane.notify_on_finish", { pane: tg.pane, run: finish.active }, finish.unavailable]
+        ] : []),
         ...(term
           ? [
               toProgram
@@ -158,7 +163,7 @@ export default class Menu extends View {
 
   choose(i, cx) {
     const it = items(props(), this.git)[i];
-    if (!it) return;
+    if (!it || it[3]) return;
     closeOverlay(props()?.overlay);
     if (it[1] === "worktree") openOverlay({ mod: "worktree", kind: "dialog", ...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: it[2] });
     else run(it[1], it[2]);
@@ -195,13 +200,14 @@ export default class Menu extends View {
             .rounded(7)
             .items_center()
             .justify_between()
-            .text_color(t.foreground)
+            .text_color(it[3] ? t.dim : t.foreground)
             .when(i === this.at, (el) => el.bg(t.selected))
             .hover((s) => s.bg(t.hover))
             .on_click((_e, cx) => this.choose(i, cx))
             .child(svg(menuIcon(it[1], it[2])).size(14).flex_none().text_color(t.muted))
-            .child(div().flex_1().child(it[0]))
-            .child(div().text_size(11).text_color(t.dim).child(shortcut(it[1], it[2])))),
+            .child(div().flex_1().min_w(0).truncate().child(it[0]))
+            .child(div().flex_none().text_size(11).text_color(t.dim).child(shortcut(it[1], it[2]))))
+            .when(Boolean(it[3]), (el) => el.child(div().pl(31).text_size(11).text_color(t.dim).child(it[3]))),
         ),
       );
   }

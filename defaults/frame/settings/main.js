@@ -970,7 +970,7 @@ export default class Settings extends View {
       this.row(
         t,
         "Desktop notifications",
-        "While Herdr is inactive, notify you when an agent needs you or finishes.",
+        "Notify you when a queued command finishes. Agent alerts appear while Herdr is inactive.",
         this.toggle(t, "st-desktop-notifications", notifications, (_e, cx) => this.change((p) => (p.desktop_notifications = !notifications), cx)),
       ),
     ]);

@@ -259,6 +259,24 @@ Focus a pane (or the pane showing a terminal).
 | `pane` | no |
 | `terminal` | no |
 
+## `pane.notify_on_finish`
+
+Queue a desktop notification for the active command in a pane. Pass a run token to queue only that command.
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+| `run` | no |
+
+## `pane.cancel_finish_notification`
+
+Cancel the pane's pending finish notification. Pass a run token to cancel only a matching watch.
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+| `run` | no |
+
 ## `pane.go`
 
 Focus the pane or focusable mod to the "left", "right", "up" or "down".

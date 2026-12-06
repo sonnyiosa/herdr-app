@@ -202,8 +202,13 @@ those files or the generated guide. The app rewrites them on start.
   returns the layout as written with saved clicks. Option sets affect
   the window only.
 - `desktop_notifications` in settings.json controls system notifications for
-  agent alerts while Herdr is inactive (default `true`). You can also change
-  it in Settings > Alerts. In-app toasts and sounds are independent.
+  agent alerts and queued command completions (default `true`). Change it in
+  Settings > Alerts. In-app toasts and sounds are independent.
+- Right-click a running terminal pane to queue or cancel a finish notification.
+  Use `pane.notify_on_finish {pane, run?}` and
+  `pane.cancel_finish_notification {pane, run?}` from a mod or `herdr-app do`.
+  Herdr must see the start and exit status in the pane's live shell integration
+  output. A gap in the terminal stream cancels the watch.
 - Home defaults to `~/.config/herdr-app`; `HERDR_APP_HOME` selects another.
 - `worktrees.directory` in settings.json sets the shipped New worktree destination,
   e.g. `{"worktrees":{"directory":"~/Developer/worktrees"}}`. Default:

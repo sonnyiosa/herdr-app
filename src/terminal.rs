@@ -1,6 +1,7 @@
 //! A pane showing one core terminal: bytes in from the core, frames drawn
 //! with GPUI, keys and mouse encoded by libghostty-vt and sent back.
 
+mod command_markers;
 mod drag_paths;
 
 use crate::hc::{Core, Stream};
@@ -110,10 +111,65 @@ pub enum TerminalEvent {
     ScrollChanged,
     /// The program ended.
     Ended,
+    CommandsChanged(Vec<EndedCommand>),
     /// Right-click where the program doesn't take the mouse: the pane menu.
     ContextMenu(Point<Pixels>),
     /// Something the person asked for failed: an error toast.
     Notice { title: String, body: String },
+}
+
+pub struct EndedCommand {
+    pub run: String,
+    pub exit_code: Option<i32>,
+}
+
+#[derive(Default)]
+struct CommandTracking {
+    markers: command_markers::CommandMarkers,
+    stream: String,
+    sequence: u64,
+    active: Option<String>,
+    observed_start: bool,
+}
+
+impl CommandTracking {
+    fn reset(&mut self, ended: &mut Vec<EndedCommand>) {
+        self.markers = Default::default();
+        self.observed_start = false;
+        if let Some(run) = self.active.take() {
+            ended.push(EndedCommand { run, exit_code: None });
+        }
+    }
+
+    fn advance(&mut self, bytes: &[u8], ended: &mut Vec<EndedCommand>) -> bool {
+        use command_markers::CommandMarker;
+        let mut changed = false;
+        self.markers.advance(bytes, |marker| match marker {
+            CommandMarker::Start => {
+                if let Some(run) = self.active.take() {
+                    ended.push(EndedCommand { run, exit_code: None });
+                }
+                self.sequence += 1;
+                self.active = Some(format!("{}:{}", self.stream, self.sequence));
+                self.observed_start = true;
+                changed = true;
+            }
+            CommandMarker::Finish(exit_code) => {
+                if let Some(run) = self.active.take() {
+                    ended.push(EndedCommand { run, exit_code });
+                    changed = true;
+                }
+            }
+            CommandMarker::Reset => {
+                // The core starts both attach replay and backlog repaints with CAN.
+                if let Some(run) = self.active.take() {
+                    ended.push(EndedCommand { run, exit_code: None });
+                }
+                changed |= std::mem::take(&mut self.observed_start);
+            }
+        });
+        changed
+    }
 }
 
 /// Rows of scrollback history as Ghostty's scrollbar reports them. `from_bottom`
@@ -195,6 +251,7 @@ pub struct TerminalView {
     pub ended: Option<String>,
     /// The core connection dropped; waiting to reattach.
     pub lost: bool,
+    commands: CommandTracking,
     /// A left-button selection drag is in progress.
     selecting: bool,
     /// That drag began with Shift+click on a selection: it moves the selection's end.
@@ -375,6 +432,7 @@ impl TerminalView {
             title: address.clone(),
             ended: None,
             lost: false,
+            commands: CommandTracking::default(),
             selecting: false,
             extending: false,
             published_selection: None,
@@ -454,6 +512,10 @@ impl TerminalView {
     /// Attaches off the UI thread: a terminal on a machine still dialing can
     /// take seconds, and the window must keep drawing meanwhile.
     fn connect(&mut self, core: Arc<Core>, cx: &mut Context<Self>) {
+        static NEXT_STREAM: AtomicU64 = AtomicU64::new(1);
+        self.reset_command_tracking(cx);
+        let stream = NEXT_STREAM.fetch_add(1, Ordering::Relaxed);
+        self.commands.stream = format!("{}:{}:{stream}", std::process::id(), crate::model::now_ms());
         self._render_hold = None;
         let fit_ready = {
             let mut g = self.grid.borrow_mut();
@@ -525,7 +587,29 @@ impl TerminalView {
                     }).await;
                 }
             }
+            let _ = this.update(cx, |this, cx| this.reset_command_tracking(cx));
         }));
+    }
+
+    pub fn command_stream(&self) -> &str {
+        &self.commands.stream
+    }
+
+    pub fn active_command(&self) -> Result<&str, &'static str> {
+        self.commands.active.as_deref().ok_or(if self.commands.observed_start {
+            "No command is running"
+        } else {
+            "Start a command in this pane"
+        })
+    }
+
+    fn reset_command_tracking(&mut self, cx: &mut Context<Self>) {
+        let changed = self.commands.observed_start;
+        let mut ended = Vec::new();
+        self.commands.reset(&mut ended);
+        if changed {
+            cx.emit(TerminalEvent::CommandsChanged(ended));
+        }
     }
 
     fn attached(
@@ -639,11 +723,15 @@ impl TerminalView {
     /// Feeds relayed bytes in; returns false once the stream is over.
     fn ingest(&mut self, batch: impl IntoIterator<Item = Stream>, cx: &mut Context<Self>) -> bool {
         let mut open = true;
+        let mut lost = false;
+        let mut commands_changed = false;
+        let mut ended_commands = Vec::new();
         let title = {
             let mut g = self.grid.borrow_mut();
             for item in batch {
                 match item {
                     Stream::Data(bytes) => {
+                        commands_changed |= self.commands.advance(&bytes, &mut ended_commands);
                         g.vt.allow_clipboard_write(crate::settings::get().clipboard_write);
                         g.vt.write(&bytes);
                         let [clipboard, primary] = g.vt.take_clipboard();
@@ -671,13 +759,25 @@ impl TerminalView {
                     Stream::Lost => {
                         g.channel = None;
                         self.lost = true;
-                        cx.notify();
-                        return false;
+                        open = false;
+                        lost = true;
+                        break;
                     }
                 }
             }
             g.vt.take_title()
         };
+        if !open {
+            commands_changed |= self.commands.observed_start;
+            self.commands.reset(&mut ended_commands);
+        }
+        if commands_changed {
+            cx.emit(TerminalEvent::CommandsChanged(ended_commands));
+        }
+        if lost {
+            cx.notify();
+            return false;
+        }
         if let Some(title) = title {
             let title = if title.is_empty() { self.address.clone() } else { title };
             self.set_title(&title, cx);
