@@ -579,7 +579,11 @@ The tab block says how each pane of the shown tab is wrapped:
   `props().pane` and `props().terminal`. It reads its live facts from
   `panes()` (title, folder, branch, agent status, focused, zoomed, scroll)
   and its buttons run pane commands with that pane (`pane.split`, `pane.zoom`,
-  `pane.close`). `scroll` is `{ total, offset, len, from_bottom }` for a
+  `pane.close`). The displayed address (for example `t15`) is `props().terminal`
+  or the matching `panes()` entry's `terminal`. To copy it from an event
+  handler, use `if (props().terminal) cx.write_to_clipboard(props().terminal)`.
+  A mod pane has no terminal address. `pane` is a separate pane identifier.
+  `scroll` is `{ total, offset, len, from_bottom }` for a
   terminal pane's history viewport (`from_bottom` is 0 at the end; `scroll`
   is null on the alternate screen). Reads get current numbers. Mods refresh
   only on transitions between the end, history, and the alternate screen;
@@ -807,6 +811,7 @@ The main ones:
 - Panes: `pane.split {direction: "right" | "down", pane?, argv? | mod?, props?}` (a new
   terminal, or a mod pane), `pane.close {pane?}`,
   `pane.zoom {pane?}`, `pane.focus {pane | terminal}`, `pane.go {direction}`,
+  `pane.notify_on_finish {pane, run?}`, `pane.cancel_finish_notification {pane, run?}`,
   `pane.swap {pane?, direction | target}`, `pane.rename {pane?, name}` ("": unnamed
   again; `panes()[i].name`, kept with its tab), `pane.resize {direction, pane?, px?}` (moves
   the nearest border along that axis by px, default 40, as a drag would; a keyboard
@@ -824,6 +829,11 @@ The main ones:
   A swap moves panes, not focus: the focused pane stays focused in its new place.
   `pane.focus {terminal}` prefers the first visible layout terminal block showing that
   address, then its model pane. Clicking a terminal block focuses it too.
+  Read `finish_notification` on a terminal pane from `panes()`. Pass its
+  `active` token to `pane.notify_on_finish` to queue that run, or its `queued`
+  token to `pane.cancel_finish_notification`. These are the pane menu's commands.
+  Herdr must see the command start in live shell output. A stream gap cancels
+  the watch.
   While a layout terminal block is focused, implicit split/close/zoom/go/swap and
   `terminal.show` fail, as do `terminal.open`/`terminal.keep` with place right/down.
   They never act on the terminal's source pane. An explicit `pane` still targets that
@@ -867,7 +877,7 @@ The main ones:
   home, end, line_start, line_end; moves the selection's end and follows it in the view;
   fails with no selection), `terminal.clear_selection {terminal?}`.
   These default to the focused terminal, like scroll, and add no default keys or copy mode.
-  `terminal.copy` copies the focused terminal's selection. `terminals()` and `focused()` expose
+  `terminal.copy` copies the focused terminal's selection. `terminal.copy_address` copies the focused terminal's full address to the clipboard. `terminals()` and `focused()` expose
   `selection: {start: {row, col}, end: {row, col}} | null` when the selection changes.
   Start at the cursor with `terminal.select`; use `selection.end` as a copy-mode cursor.
   Cells are zero-based; rows count from the oldest retained history through the active screen,
@@ -950,13 +960,16 @@ What's about the user, never a look:
   Updating, resetting or re-syncing the layout keeps these settings.
 - `zoom` scales the whole app: terminals, mods, the layout's px sizes
   (0.5 to 3; the zoom keys change it). Write sizes as designed at zoom 1.
+- `desktop_notifications` controls system notifications for queued command
+  completions and for agent alerts while Herdr is inactive. Defaults to `true`.
+  Set it to `false` in this file or turn
+  it off in Settings > Alerts. Changes apply live. The notification shows the
+  agent icon, session title, and action message when available. Clicking it
+  brings the agent into view.
 - `sounds`: `{ "enabled": true, "done": "<file>", "blocked": "<file>" }`.
   When an agent needs the person, or finishes while they aren't looking at
   it, Herdr plays a sound and (unless they're looking) posts a toast that
-  goes there when clicked. While the window is inactive, Herdr also posts a
-  system notification with the agent's icon, reported session title and action
-  message when available (otherwise the terminal title or tab name and a general status);
-  clicking it brings the agent into view. `done` /
+  goes there when clicked. `done` /
   `blocked` replace the bundled MP3s (path absolute or relative to
   `~/.config/herdr-app`). Changes apply live,
   including the Play buttons in Settings > Alerts.

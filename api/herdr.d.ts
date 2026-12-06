@@ -248,6 +248,15 @@ export interface PaneInfo {
   /** Solid program background as #rrggbb under an opted-in header, including
    *  the pane's veil. Null when the app draws the usual header. Live. */
   program_background: string | null;
+  /** Command finish notification controls for a terminal pane. */
+  finish_notification?: {
+    /** Opaque run token to pass to pane.notify_on_finish. */
+    active: string | null;
+    /** Opaque run token to pass to pane.cancel_finish_notification. */
+    queued: string | null;
+    /** Why Herdr cannot queue a notification, or null if queueing is available. */
+    unavailable: string | null;
+  };
 }
 
 /** Every pane in every tab. A pane header mod finds its own with

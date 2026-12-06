@@ -965,7 +965,16 @@ export default class Settings extends View {
     const sounds = this.person.sounds ?? {};
     const on = sounds.enabled !== false;
     const file = (f) => (f ? f.split(/[\\/]/).pop() : "Herdr's sound");
-    return this.group(t, "Sounds", [
+    const notifications = this.person.desktop_notifications !== false;
+    const notificationGroup = this.group(t, "Notifications", [
+      this.row(
+        t,
+        "Desktop notifications",
+        "Notify you when a queued command finishes. Agent alerts appear while Herdr is inactive.",
+        this.toggle(t, "st-desktop-notifications", notifications, (_e, cx) => this.change((p) => (p.desktop_notifications = !notifications), cx)),
+      ),
+    ]);
+    const soundGroup = this.group(t, "Sounds", [
       this.row(
           t,
           "Play sounds",
@@ -975,6 +984,7 @@ export default class Settings extends View {
       this.row(t, "An agent needs you", file(sounds.blocked), this.button(t, "st-play-blocked", "Play", () => playSound("blocked"))),
       this.row(t, "An agent finished", file(sounds.done), this.button(t, "st-play-done", "Play", () => playSound("done"))),
     ], "Want your own sounds? Ask your agent to set sounds.done and sounds.blocked in settings.json to an MP3.");
+    return v_flex().gap(24).child(notificationGroup).child(soundGroup);
   }
 
   // Updates --------------------------------------------------------------

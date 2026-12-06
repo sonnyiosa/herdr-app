@@ -370,6 +370,7 @@ pub struct Person {
     /// How big the whole app is drawn (1 = as designed). The zoom keys change it.
     pub zoom: f32,
     pub sounds: Sounds,
+    pub desktop_notifications: bool,
     /// The herdr-core to use, when it isn't where Herdr looks (core_bin.rs).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub core: Option<String>,
@@ -478,6 +479,7 @@ impl Default for Person {
         Person {
             zoom: 1.0,
             sounds: Sounds::default(),
+            desktop_notifications: true,
             core: None,
             quick_terminal_shortcut: None,
             quick_terminal_height: None,
@@ -560,6 +562,7 @@ pub struct Settings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wsl: Option<String>,
     pub sounds: Sounds,
+    pub desktop_notifications: bool,
 }
 
 /// Attention sounds: when an agent needs you, and when one finished while you
@@ -610,6 +613,7 @@ impl Default for Settings {
             option_as_alt: OptionAsAlt::Auto,
             wsl: crate::wsl::active().map(str::to_owned),
             sounds: Sounds::default(),
+            desktop_notifications: true,
         }
     }
 }
@@ -651,6 +655,7 @@ impl Settings {
             terminal_padding: look.terminal_padding.unwrap_or(d.terminal_padding),
             terminal_opacity: look.terminal_opacity.unwrap_or(1.0).clamp(0.0, 1.0),
             sounds: person.sounds.clone(),
+            desktop_notifications: person.desktop_notifications,
             clipboard_write: person.clipboard_write,
             copy_on_select: person.copy_on_select,
             minimum_contrast: person.minimum_contrast,
@@ -1085,6 +1090,18 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn desktop_notifications_default_on_and_compose_person_preference() {
+        let look = crate::layout::Look::default();
+        assert!(Settings::default().desktop_notifications);
+        for (json, expected) in [("{}", true), (r#"{"desktop_notifications":false}"#, false), (r#"{"desktop_notifications":true}"#, true)] {
+            let person: Person = serde_json::from_str(json).unwrap();
+            let saved = serde_json::to_string(&person).unwrap();
+            let restored: Person = serde_json::from_str(&saved).unwrap();
+            assert_eq!(Settings::compose(&restored, &look, true).desktop_notifications, expected);
+        }
+    }
 
     #[test]
     fn terminal_rtl_defaults_off_and_can_be_enabled() {

@@ -124,6 +124,7 @@ and soft-wrapped rows. Without `to`, word and line act like double and triple cl
 the inclusive moving end and follows it in the view: left, right, up, down, page_up,
 page_down, home, end, line_start, line_end. It fails without a selection.
 `terminal.clear_selection {terminal?}` clears it; `terminal.copy` copies the focused terminal's selection.
+`terminal.copy_address` copies the focused terminal's full address to the clipboard.
 These commands add no default keys. Mods read the inclusive selection
 endpoints from `focused().selection` or `terminals()`; null means none (or no
 attached view). Use `selection.end` as a copy-mode cursor. Selection facts update
@@ -201,6 +202,14 @@ those files or the generated guide. The app rewrites them on start.
   that would reveal missing mods are unavailable in Settings. `layout()`
   returns the layout as written with saved clicks. Option sets affect
   the window only.
+- `desktop_notifications` in settings.json controls system notifications for
+  agent alerts and queued command completions (default `true`). Change it in
+  Settings > Alerts. In-app toasts and sounds are independent.
+- Right-click a running terminal pane to queue or cancel a finish notification.
+  Use `pane.notify_on_finish {pane, run?}` and
+  `pane.cancel_finish_notification {pane, run?}` from a mod or `herdr-app do`.
+  Herdr must see the start and exit status in the pane's live shell integration
+  output. A gap in the terminal stream cancels the watch.
 - Home defaults to `~/.config/herdr-app`; `HERDR_APP_HOME` selects another.
 - `worktrees.directory` in settings.json sets the shipped New worktree destination,
   e.g. `{"worktrees":{"directory":"~/Developer/worktrees"}}`. Default:

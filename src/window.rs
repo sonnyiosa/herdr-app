@@ -5,6 +5,7 @@
 //! anything: keys, mods, menus and agents all run them.
 
 use crate::hc::Core;
+mod command_notifications;
 mod corners;
 mod floats;
 mod movable;
@@ -512,6 +513,7 @@ pub struct AppWindow {
     written_where: HashMap<String, String>,
     /// `herdr.seen` turns written but not yet back from the core.
     written_seen: HashMap<String, u64>,
+    command_watches: HashMap<String, command_notifications::CommandWatch>,
     /// Agents the person is looking at, and the turn they were shared as seen at.
     looked: HashMap<String, u64>,
     watched: Watched,
@@ -647,6 +649,7 @@ impl AppWindow {
             reply: None,
             written_where: HashMap::new(),
             written_seen: HashMap::new(),
+            command_watches: HashMap::new(),
             looked: HashMap::new(),
             watched: Watched::default(),
             live: HashMap::new(),
@@ -697,8 +700,10 @@ impl AppWindow {
         };
         let handle = window.window_handle().downcast::<Self>().expect("main window type");
         cx.on_system_notification_response(move |response, cx| {
-            let Some(addr) = response.tag.strip_prefix("agent:") else { return };
             let _ = handle.update(cx, |this, window, cx| {
+                let Some(addr) = response.tag.strip_prefix("agent:") else {
+                    return this.open_command_notification(&response.tag, window, cx);
+                };
                 if !this.live.contains_key(addr) { return; }
                 cx.activate(true);
                 window.activate_window();
@@ -1128,6 +1133,9 @@ impl AppWindow {
                 Ok(p) => {
                     self.option_projection_dirty = true;
                     self.person = p;
+                    if !self.person.desktop_notifications {
+                        self.command_watches.clear();
+                    }
                     #[cfg(target_os = "macos")]
                     {
                         crate::macos::update_quick_shortcut(&self.person, cx);
@@ -1170,6 +1178,7 @@ impl AppWindow {
     }
 
     fn reload_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let notifications = self.person.desktop_notifications;
         let (settings_changed, programs_changed) = self.read_config(cx);
         if settings_changed {
             let changed = self.refresh_option_projection();
@@ -1181,7 +1190,7 @@ impl AppWindow {
                 self.refresh_snapshot_mods(cx);
             }
         }
-        if programs_changed {
+        if programs_changed || notifications != self.person.desktop_notifications {
             self.publish(cx);
         }
     }
@@ -1811,6 +1820,11 @@ impl AppWindow {
                 TerminalEvent::Peek(address) => this.peek_terminal(address, window, cx),
                 TerminalEvent::Link(click) => this.handle_link(&block, &addr, click, window, cx),
                 TerminalEvent::TitleChanged => this.publish(cx),
+                TerminalEvent::CommandsChanged(ended) => {
+                    if this.model.address_of(&block).as_deref() == Some(addr.as_str()) {
+                        this.command_runs_changed(&block, &addr, ended, window, cx);
+                    }
+                }
                 TerminalEvent::ScrollChanged => {
                     mods::panes_scrolled();
                     this.refresh_snapshot_mods(cx);
@@ -2160,6 +2174,7 @@ impl AppWindow {
     fn publish_model(&mut self, cx: &mut Context<Self>) {
         self.sync_terminal_padding(cx);
         let m = &self.model;
+        self.command_watches.retain(|pane, watch| m.address_of(pane).as_deref() == Some(watch.terminal.as_str()));
         let home = home();
         let spaces: Vec<Value> = m
             .spaces
@@ -2198,6 +2213,7 @@ impl AppWindow {
                         "cwd": self.cwds.get(addr), "branch": m.folder_info.get(addr).and_then(|f| f.branch.clone()),
                         "status": m.status(addr), "app": a.and_then(|a| a.app.clone()), "program": self.program(addr),
                         "focused": focused, "zoomed": zoomed, "movable": self.pane_movable(&p.id),
+                        "finish_notification": self.command_notification_state(&p.id, addr, cx),
                     }));
                     let Some(status) = m.status(addr) else { continue };
                     agents.push(json!({
@@ -2607,11 +2623,9 @@ impl AppWindow {
         }
     }
 
-    /// Tells the person an agent needs them or finished: Herdr's sounds, and a
-    /// toast (drawn by the `toast` mod; click it to go there) unless they're
-    /// looking at that agent.
     fn alert(&mut self, addr: &str, alert: model::Alert, looking: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if settings::get().sounds.enabled {
+        let settings = settings::get();
+        if settings.sounds.enabled {
             crate::sound::play(if alert == model::Alert::Blocked { "blocked" } else { "done" });
         }
         // Needing the person brings a settled tab back.
@@ -2640,7 +2654,7 @@ impl AppWindow {
             model::Alert::Blocked => (format!("{name} needs you"), "error"),
             model::Alert::Done => (format!("{name} finished"), "info"),
         };
-        if !window.is_window_active() {
+        if settings.desktop_notifications && !window.is_window_active() {
             let program = self.program(addr);
             let agent_program = program.get("agent").and_then(Value::as_bool).unwrap_or(false);
             let report = rec.and_then(|r| r.get("report"));
@@ -3625,6 +3639,13 @@ impl AppWindow {
                 self.agent = self.model.address_of(&p);
                 self.swapped.remove(&p);
             }
+            "pane.notify_on_finish" | "pane.cancel_finish_notification" => {
+                if let Err(error) = self.change_command_watch(name, a, cx) {
+                    return self.fail(error);
+                }
+                self.publish(cx);
+                return;
+            }
             "pane.go" => {
                 let dir = Self::arg(a, "direction").unwrap_or_default();
                 if !matches!(dir, "left" | "right" | "up" | "down") {
@@ -3752,6 +3773,11 @@ impl AppWindow {
                     }
                     self.focused_pane = None;
                 }
+            }
+            "terminal.copy_address" => {
+                let Some(t) = self.focused_terminal(window, cx) else { return self.fail("no focused terminal to copy an address from") };
+                cx.write_to_clipboard(ClipboardItem::new_string(t.address.clone()));
+                return;
             }
             "terminal.copy_mode" => {
                 let Some(t) = self.focused_terminal(window, cx) else { return self.fail("no focused terminal for copy mode") };
@@ -4261,7 +4287,7 @@ impl AppWindow {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn open_menu(&mut self, tab: &str, target: Value, at: Option<Point<Pixels>>, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_menu(&mut self, tab: &str, mut target: Value, at: Option<Point<Pixels>>, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(p) = at {
             self.pointer = p;
         }
@@ -4273,6 +4299,13 @@ impl AppWindow {
             "menu"
         };
         let defaults = self.view_mod(name).map(|f| mod_overlay(&f.dir)).unwrap_or_else(|| json!({}));
+        if tab == "pane"
+            && let Some(pane) = target["pane"].as_str()
+            && let Some(terminal) = self.model.address_of(pane)
+            && target["terminal"] == terminal
+        {
+            target["finish_notification"] = self.command_notification_state(pane, &terminal, cx);
+        }
         let spec = terminal_menu_spec(name, &defaults, tab, target);
         self.open_overlay(mods::new_overlay_id(), spec, window, cx);
     }
@@ -5957,9 +5990,11 @@ fn mod_overlay(dir: &std::path::Path) -> Value {
 }
 
 fn terminal_menu_spec(name: &str, defaults: &Value, tab: &str, target: Value) -> Value {
+    let finish_menu = name == "menu" && tab == "pane" && target["finish_notification"].is_object();
+    let (width, height) = if finish_menu { (260.0, 300.0) } else { (220.0, 260.0) };
     json!({ "mod": name, "kind": "popup",
-        "width": defaults.get("width").and_then(Value::as_f64).unwrap_or(220.0),
-        "height": defaults.get("height").and_then(Value::as_f64).unwrap_or(260.0),
+        "width": defaults.get("width").and_then(Value::as_f64).unwrap_or(width),
+        "height": defaults.get("height").and_then(Value::as_f64).unwrap_or(height),
         "props": { "tab": tab, "target": target } })
 }
 
@@ -8825,6 +8860,95 @@ export default class Probe extends View {
         in_own_process("system_agent_alerts");
     }
 
+    #[test]
+    fn command_finish_notifications_and_responses() {
+        in_own_process("command_finish_notifications");
+    }
+
+    #[gpui::test]
+    fn command_finish_notifications(cx: &mut gpui::TestAppContext) {
+        use super::{Request, Tab};
+        use serde_json::json;
+        if !running_alone("command_finish_notifications") { return; }
+        cx.update(|cx| cx.set_app_identity("dev.herdr.app", "Herdr"));
+        let (view, visual) = open_window(cx, "unused", "", json!({"id":"root", "type":"row", "children":[]}));
+        let terminal = visual.update(|window, cx| view.update(cx, |this, cx| {
+            this.model.add_space("s1", "one", "", Tab::new("a", "", "pa", "t1"));
+            this.model.add_space("s2", "two", "", Tab::new("b", "", "pb", "t2"));
+            this.person.desktop_notifications = true;
+            this.sync(window, cx);
+            assert_eq!(this.command_notification_state("pb", "t2", cx)["unavailable"], "Start a command in this pane");
+            this.terms["pb"].view.clone()
+        }));
+        let feed = |cx: &mut gpui::VisualTestContext, bytes: &[u8]| {
+            cx.update(|_, cx| terminal.update(cx, |term, cx| term.ingest_test_output(bytes, cx)));
+        };
+        let request = |name: &str, run: &str| Request::Run { name: name.into(), args: json!({"pane": "pb", "run": run}) };
+        feed(visual, b"\x1b]2;Build output\x07");
+        feed(visual, b"\x18\x1b]133;D;0\x07\x1b]133;");
+        feed(visual, b"C\x07");
+        let first = visual.update(|window, cx| view.update(cx, |this, cx| {
+            let first = terminal.read(cx).active_command().unwrap().to_owned();
+            this.live.insert("t2".into(), json!({"pid": 101, "foreground": {"pid": 202, "name": "cargo", "argv": ["cargo", "test"]}}));
+            this.handle(request("pane.notify_on_finish", &first), window, cx);
+            this.handle(request("pane.cancel_finish_notification", &first), window, cx);
+            assert!(this.command_watches.is_empty());
+            this.handle(request("pane.notify_on_finish", &first), window, cx);
+            this.live.get_mut("t2").unwrap()["foreground"] = json!({"pid": 101, "name": "zsh"});
+            first
+        }));
+        feed(visual, b"\x1b]133;D;0\x07\x1b]133;C\x07");
+        visual.update(|window, cx| view.update(cx, |this, cx| {
+            let second = terminal.read(cx).active_command().unwrap().to_owned();
+            assert!(this.run_as("pane.notify_on_finish", json!({"pane": "pb", "run": first}), true, window, cx)["error"].is_string());
+            this.handle(request("pane.notify_on_finish", &second), window, cx);
+            this.handle(request("pane.cancel_finish_notification", &first), window, cx);
+            this.model.tab_mut("b").unwrap().root.find_mut("pb").unwrap().title = Some("Release build".into());
+            this.model.space_mut("s2").unwrap().name = "Release  workspace".into();
+            this.run_as("pane.focus", json!({"pane": "pa"}), true, window, cx);
+            assert_eq!(this.terms["pb"].view.read(cx).active_command(), Ok(second.as_str()));
+        }));
+        feed(visual, b"\x1b]133;D;7\x07\x1b]133;C\x07");
+        feed(visual, b"\x1b]2;t2\x07");
+        visual.update(|window, cx| view.update(cx, |this, cx| {
+            let third = terminal.read(cx).active_command().unwrap().to_owned();
+            this.model.tab_mut("b").unwrap().root.find_mut("pb").unwrap().title = None;
+            this.handle(request("pane.notify_on_finish", &third), window, cx);
+        }));
+        feed(visual, b"\x1b]133;D;0\x07\x1b]133;C\x07");
+        visual.update(|window, cx| view.update(cx, |this, cx| {
+            let fourth = terminal.read(cx).active_command().unwrap().to_owned();
+            this.handle(request("pane.notify_on_finish", &fourth), window, cx);
+        }));
+        feed(visual, b"\x18\x1b]133;D;0\x07");
+        visual.update(|_, cx| view.update(cx, |this, _| {
+            assert!(this.command_watches.is_empty());
+            this.model.remove_pane("pb");
+            this.model.add_tab_unselected("s1", Tab::new("moved", "", "pb", "t2"));
+            this.model.focus_pane("pa");
+        }));
+        let shown = visual.shown_system_notifications();
+        assert_eq!(shown.len(), 3);
+        assert_eq!(shown[0].title.as_ref(), "two | cargo");
+        assert_eq!(shown[1].title.as_ref(), "Release  workspace | Release build");
+        assert_eq!(shown[2].title.as_ref(), "Release  workspace | Terminal command");
+        assert_eq!(shown[0].body.as_ref(), "Command succeeded");
+        assert_eq!(shown[1].body.as_ref(), "Command failed (exit 7)");
+        let tag = shown[1].tag.clone();
+        cx.simulate_system_notification_response(gpui::SystemNotificationResponse { tag: tag.clone(), action_id: None });
+        assert_eq!(view.read_with(cx, |this, _| this.model.focused_pane()), Some("pb".into()));
+        assert_eq!(view.read_with(cx, |this, _| this.model.active_tab().map(|tab| tab.id.clone())), Some("moved".into()));
+        cx.update(|cx| {
+            let core = view.update(cx, |this, _| {
+                this.model.focus_pane("pa");
+                this.core.clone()
+            });
+            terminal.update(cx, |term, cx| term.reattach(core, cx));
+        });
+        cx.simulate_system_notification_response(gpui::SystemNotificationResponse { tag, action_id: None });
+        assert_eq!(view.read_with(cx, |this, _| this.model.focused_pane()), Some("pa".into()));
+    }
+
     #[gpui::test]
     fn system_agent_alerts(cx: &mut gpui::TestAppContext) {
         use serde_json::json;
@@ -8847,7 +8971,7 @@ export default class Probe extends View {
             this.live.insert("t1".into(), json!({ "name": "Builder", "title": " ", "report": {} }));
             this.alert("t1", crate::model::Alert::Blocked, false, window, cx);
         }));
-        let shown = cx.shown_system_notifications();
+        let shown = visual.shown_system_notifications();
         assert_eq!(shown.len(), 3);
         assert_eq!(shown[0].tag.as_ref(), "agent:t1");
         assert_eq!(shown[0].title.as_ref(), "Fix tests");
@@ -8859,6 +8983,19 @@ export default class Probe extends View {
         assert!(shown[1].body.ends_with("Finished"));
         assert_eq!(shown[2].title.as_ref(), "1");
         assert_eq!(shown[2].body.as_ref(), "Needs your attention");
+
+        for (enabled, notifications) in [(false, 3), (true, 4)] {
+            std::fs::write(crate::settings::path(), json!({"desktop_notifications": enabled}).to_string()).unwrap();
+            view.update_in(visual, |this, window, cx| {
+                this.watched.settings = None;
+                this.reload_config(window, cx);
+                let overlays = this.overlays.len();
+                this.alert("t1", crate::model::Alert::Done, false, window, cx);
+                assert_eq!(this.overlays.len(), overlays + 1, "agent alert should still show a toast");
+            });
+            assert_eq!(visual.shown_system_notifications().len(), notifications);
+        }
+
         cx.simulate_system_notification_response(gpui::SystemNotificationResponse { tag: "agent:t1".into(), action_id: None });
         assert_eq!(view.read_with(cx, |this, _| this.model.focused_pane()), Some("pb".into()));
         cx.update(|cx| view.update(cx, |this, _| { this.model.focus_pane("pa"); this.live.clear(); }));
@@ -8996,6 +9133,10 @@ export default class Probe extends View {
                 let result = this.run_as("terminal.select", json!({"at": {"row": 0, "col": col}}), false, window, cx);
                 assert!(result.get("error").is_none(), "{result}");
                 assert_eq!(this.focused_terminal(window, cx).unwrap().address, this.terms[slot].address);
+                let address = this.terms[slot].address.clone();
+                let result = this.run_as("terminal.copy_address", json!({}), false, window, cx);
+                assert!(result.get("error").is_none(), "{result}");
+                assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()), Some(address));
             }));
             cx.run_until_parked();
             let focused = crate::mods::shared("probe.focused").unwrap();
@@ -9901,6 +10042,14 @@ export default class Probe extends View { render() { return div().child("probe")
         let stock = super::terminal_menu_spec("menu", &json!({}), "pane", target.clone());
         assert_eq!(stock["width"], 220.0);
         assert_eq!(stock["height"], 260.0);
+        let mut with_finish = target.clone();
+        with_finish["finish_notification"] = json!({ "unavailable": "Start a command in this pane" });
+        let finish = super::terminal_menu_spec("menu", &json!({}), "pane", with_finish.clone());
+        assert_eq!(finish["width"], 260.0);
+        assert_eq!(finish["height"], 300.0);
+        let custom_finish = super::terminal_menu_spec("personal-menu", &json!({}), "pane", with_finish);
+        assert_eq!(custom_finish["width"], 220.0);
+        assert_eq!(custom_finish["height"], 260.0);
         let custom = super::terminal_menu_spec("personal-menu", &json!({"kind": "dialog", "width": 310, "height": 120}), "pane", target.clone());
         assert_eq!(custom["mod"], "personal-menu");
         assert_eq!(custom["kind"], "popup");
